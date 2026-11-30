@@ -195,11 +195,12 @@ def cmd_proponer(cfg, a):
     print(f"\nInforme: {salida}\nAprueba desde el celular: Estado = Aprobada y elige Estilo.")
 
 
-def cmd_caso_existente(cfg, a):
-    video = Path(a.video)
+def _registrar_existente(cfg, a) -> str:
+    """Registra un MP4 ya hecho en la cola y lo deja listo para el circuito de entrega."""
+    video = Path(a.video.strip().strip('"'))
     if not video.exists():
         sys.exit(f"No existe {video}")
-    desc = Path(a.descripcion_archivo).read_text(encoding="utf-8") if a.descripcion_archivo else (a.descripcion or "")
+    desc = Path(a.descripcion_archivo.strip().strip('"')).read_text(encoding="utf-8-sig") if a.descripcion_archivo else (a.descripcion or "")
     cola = _cola(cfg)
     clave = "existente:" + video.name
     r = cola.exigir("importar", items=[{"clave": clave, "relato": a.relato or f"Caso existente: {video.name}",
@@ -220,8 +221,20 @@ def cmd_caso_existente(cfg, a):
     dr.sincronizar_subida(d, dr.carpeta(f"casos/{id_}"))
     cola.exigir("actualizar", id=id_, campos={"Estado": "Lista para render"})
     cola.exigir("reintentar", id=id_, etapa="render")
+    return id_
+
+
+def cmd_caso_existente(cfg, a):
+    id_ = _registrar_existente(cfg, a)
     print(f"{id_} listo para el circuito render → validación/peso → portada → Drive → aviso.")
     print(f"Procésalo ahora con:  nvn trabajar --caso {id_}")
+
+
+def cmd_entregar(cfg, a):
+    """Un solo paso: toma un MP4 ya hecho, lo deja bajo 100 MB, hace la portada, lo sube a Drive y avisa."""
+    id_ = _registrar_existente(cfg, a)
+    print(f"{id_}: entregando (peso, portada, Drive, aviso)…")
+    return cmd_trabajar(cfg, argparse.Namespace(caso=id_, una_vez=False, etapas=None))
 
 
 def cmd_trabajar(cfg, a):
@@ -526,16 +539,18 @@ def main(argv=None):
     p = sp.add_parser("proponer", help="selección corta de candidatas")
     p.add_argument("-n", type=int, default=5)
 
-    p = sp.add_parser("caso-existente", help="conecta un MP4 ya hecho al circuito de entrega")
-    p.add_argument("--video", required=True)
-    p.add_argument("--titulo", required=True)
-    p.add_argument("--descripcion")
-    p.add_argument("--descripcion-archivo")
-    p.add_argument("--portada", help="imagen de portada existente (si no, se genera)")
-    p.add_argument("--texto-portada")
-    p.add_argument("--segundo", type=float, default=None, help="segundo del video para la portada")
-    p.add_argument("--estilo", default="Imágenes", choices=list(X.ESTILOS))
-    p.add_argument("--relato")
+    for nombre, ayuda in (("caso-existente", "conecta un MP4 ya hecho al circuito de entrega"),
+                          ("entregar", "entrega un MP4 ya hecho en un solo paso: <100 MB, portada, Drive y aviso")):
+        p = sp.add_parser(nombre, help=ayuda)
+        p.add_argument("--video", required=True)
+        p.add_argument("--titulo", required=True)
+        p.add_argument("--descripcion")
+        p.add_argument("--descripcion-archivo", help="archivo de texto con la descripción (recomendado para textos largos)")
+        p.add_argument("--portada", help="imagen de portada existente (si no, se genera)")
+        p.add_argument("--texto-portada")
+        p.add_argument("--segundo", type=float, default=None, help="segundo del video para la portada")
+        p.add_argument("--estilo", default="Imágenes", choices=list(X.ESTILOS))
+        p.add_argument("--relato")
 
     p = sp.add_parser("trabajar", help="toma y ejecuta trabajos de la cola")
     p.add_argument("--una-vez", action="store_true")
@@ -601,7 +616,7 @@ def main(argv=None):
     _logging(cfg, a.verboso)
     tabla = {
         "verificar": cmd_verificar, "conectar-drive": cmd_conectar_drive, "importar": cmd_importar,
-        "proponer": cmd_proponer, "caso-existente": cmd_caso_existente, "trabajar": cmd_trabajar,
+        "proponer": cmd_proponer, "caso-existente": cmd_caso_existente, "entregar": cmd_entregar, "trabajar": cmd_trabajar,
         "pausar": lambda c, x: cmd_pausa(c, x, False), "activar": lambda c, x: cmd_pausa(c, x, True),
         "estado": cmd_estado, "aprobar": cmd_aprobar, "publicada": cmd_publicada, "reintentar": cmd_reintentar,
         "abrir": cmd_abrir, "subir": cmd_subir, "expediente": cmd_expediente, "materiales": cmd_materiales, "ajustar-video": cmd_ajustar, "portada": cmd_portada,

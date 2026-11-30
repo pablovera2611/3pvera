@@ -17,6 +17,7 @@ Candidata → Aprobada → Preparando → Lista para render → Renderizando →
 | Trabajador (mismo código en ambos equipos) | `nvn trabajar` (`nvn/`) |
 | Plantilla editorial única + salida estructurada | `plantillas/nvn/` |
 
+- **Para Claude Code:** [CLAUDE.md](CLAUDE.md) — el usuario conversa y Claude Code ejecuta todo.
 - Instalar en los dos computadores: [docs/INSTALACION.md](docs/INSTALACION.md)
 - Conectar cuentas (Sheets/Apps Script, Drive, Telegram, ElevenLabs): [docs/CONECTAR_CUENTAS.md](docs/CONECTAR_CUENTAS.md)
 - Uso diario, pausar equipos, retomar casos: [docs/OPERACION.md](docs/OPERACION.md)

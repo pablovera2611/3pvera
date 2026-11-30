@@ -217,3 +217,21 @@ def test_config_tolera_bom_y_da_error_claro(tmp_path):
     import pytest
     with pytest.raises(C.ErrorConfig, match="comillas"):
         C.cargar(mal)
+
+
+def test_entregar_un_video_ya_hecho_en_un_solo_paso(tmp_path, cola_local):
+    cfgp = hacer_config(tmp_path, "pc-casa", cola_local)
+    src = tmp_path / "reel_largo.mp4"
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=s=540x960:r=30",
+                    "-f", "lavfi", "-i", "sine", "-t", "3", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
+                    str(src)], check=True)
+    desc = tmp_path / "desc.txt"
+    desc.write_text("Una seguidora nos contó su historia. ¿Te pasó algo parecido? nadievionada.cl/expediente", encoding="utf-8-sig")
+    assert nvn(["--config", str(cfgp), "entregar", "--video", f'"{src}"', "--titulo", "Historia de prueba",
+                "--descripcion-archivo", str(desc)]) == 0
+    c = Cola(cola_local["url"], "secreto").exigir("obtener", id="NVN-0001")["caso"]
+    assert c["Estado"] == "Lista para publicar" and c["AvisoEnviado"] and c["DriveEnlace"]
+    aviso = (tmp_path / "avisos.log").read_text(encoding="utf-8")
+    assert "Historia de prueba" in aviso and "nadievionada.cl/expediente" in aviso
+    carpeta = cola_local["drive"] / "casos" / "NVN-0001" / "entrega" / c["EntregaIntento"]
+    assert sorted(p.name for p in carpeta.iterdir()) == ["descripcion.txt", "portada.jpg", "video.mp4"]

@@ -1,6 +1,6 @@
 # Qué quedó verificado y qué requiere prueba real
 
-Ejecutar: `python -m pytest -q` y `node --test tests/*.test.js` (33 pruebas).
+Ejecutar: `python -m pytest -q` y `node --test tests/*.test.js` (34 pruebas).
 
 ## Verificado con pruebas automáticas (servicios simulados)
 
@@ -17,6 +17,7 @@ Ejecutar: `python -m pytest -q` y `node --test tests/*.test.js` (33 pruebas).
 | Importación CSV con hilos, dedupe al reimportar, relatos pegados, permiso pendiente, texto con forma de instrucción marcado | `test_importar_deduplicar_hilos_y_seleccion` |
 | Circuito completo con dos equipos: aprobar → preparar (herramienta editorial simulada) → esperar materiales → el otro equipo continúa → render interno → entrega → aviso → publicada | `test_flujo_completo_dos_equipos` |
 | Ingreso manual: respuesta de Claude pegada, audio de ElevenLabs, zip de Gemini (planoNN, basura dentro, regeneración que reemplaza, nombres sin número rechazados) | `test_materiales.py` |
+| `nvn entregar`: un MP4 ya hecho → peso, portada, Drive y aviso en un solo comando | `test_flujo.py::test_entregar_un_video_ya_hecho_en_un_solo_paso` |
 | Pausa por equipo; aprobada sin estilo pide intervención | `core.test.js` |
 | Instalación limpia desde `requirements.txt` y `scripts/instalar.sh` | manual en contenedor Linux |
 
