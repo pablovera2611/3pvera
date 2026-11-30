@@ -26,6 +26,20 @@ El render no depende de qué herramienta lo escribió.
    con víctimas identificables) o el permiso está pendiente, agrégalo a
    `revision.alertas` y marca `fuente.sensible = true`.
 
+## Reglas de la marca (del estándar de reels NVN)
+
+- Son **relatos no verificados**: nunca digas «basado en hechos reales». Ninguna imagen
+  afirma que un lugar esté embrujado.
+- Lugar real y comercial (un mall, una tienda): sin logos, nombres de tiendas, letreros ni
+  la fachada exacta.
+- Sin niños ni personas en peligro en imagen: adultos de espaldas, en silueta o a lo lejos.
+- Sin precios, descuentos, reseñas, estrellas ni testimonios inventados. El juego (logo y
+  demo) solo aparece en la tarjeta final.
+- Si las imágenes son generadas con IA, el video lo declara («Imágenes recreadas con IA»).
+- Sin música con letra.
+- Portada del video: pregunta gancho + bajada «LO QUE USTEDES NOS CONTARON».
+- Remate: «NADIE VIO NADA.» Cierre: pregunta al público + `nadievionada.cl/expediente`.
+
 ## Voz: el Archivero
 
 - Español de Chile, natural, sin modismos forzados. Tono misterioso y pausado.
@@ -58,7 +72,10 @@ de 45 s). Cada escena tiene su fragmento de narración y su prompt visual.
   escena va al frente; detrás un escenario voxel low poly (`imagenes/fondo_voxel.png`
   o `escenas[].fondo`).
 - `voxel` — Voxel low poly como estilo principal: dioramas voxel low poly,
-  paleta oscura, iluminación dramática, figuras sin rasgos.
+  paleta oscura, iluminación dramática, figuras sin rasgos. Con el kit REEL, el video se
+  construye en código (director + HyperFrames) a partir de `director/guion.json`; si el brief
+  trae el formato del director, escríbelo y enlázalo en `expediente.json` → `director`.
+  Sin él, se usan imágenes voxel por escena (Gemini/Antigravity).
 
 Todas las imágenes: vertical 9:16 (1080×1920), sin texto incrustado, sin logos.
 `prompt_maestro` fija el estilo común del caso; cada `prompt_visual` describe solo
@@ -94,10 +111,11 @@ Escribe SOLO el JSON (UTF-8) en la carpeta del caso, con esta forma:
   "publicacion": {
     "titulo": "Título para redes",
     "descripcion": "Descripción lista para copiar",
-    "llamado": "¿Te pasó algo parecido? Cuéntalo en los comentarios o envíalo anónimo en nadievionada.cl",
+    "llamado": "¿Te pasó algo parecido? Cuéntalo en los comentarios o envíalo anónimo en nadievionada.cl/expediente",
     "hashtags": ["nadievionada", "relatosparanormales", "chile"]
   },
   "audio": {"archivo": "audio/narracion.mp3", "fuente": "elevenlabs"},
+  "director": "director/guion.json   (solo estilo voxel con el director de REEL; opcional)",
   "fuente": {"evidencia": "testimonio", "sensible": false, "permiso": "pendiente | concedido | no_aplica"},
   "hechos": [{"afirmacion": "…", "tipo": "testimonio", "respaldo": ""}],
   "revision": {"alertas": []}

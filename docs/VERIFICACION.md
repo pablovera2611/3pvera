@@ -1,6 +1,6 @@
 # Qué quedó verificado y qué requiere prueba real
 
-Ejecutar: `python -m pytest -q` y `node --test tests/*.test.js` (18 pruebas).
+Ejecutar: `python -m pytest -q` y `node --test tests/*.test.js` (29 pruebas).
 
 ## Verificado con pruebas automáticas (servicios simulados)
 
@@ -30,7 +30,10 @@ carpeta local; el aviso se escribe en un archivo.
    y la primera entrega de un caso existente.
 3. **Telegram**: envío real.
 4. **ElevenLabs**: generación real con tu `voice_id`.
-5. **Tu render actual**: el repositorio no contenía el proyecto de render NVN, así que el
-   render se conecta con `render.comando`. Hasta configurarlo se usa el render interno.
+5. **Tu kit REEL real** (`render.motor = "reel"`): el adaptador se probó contra un kit
+   simulado que respeta el contrato leído de tu `reel.py` y `construir.py` (carpetas,
+   argumentos, rutas de salida, `construir.py` que sale con código 0 aunque falle). Falta
+   ejecutarlo con tu REEL real: `nvn verificar` revisa la instalación y el primer reel
+   confirma. El estilo "imágenes + voxel de fondo" no tiene motor en REEL: usa el interno.
 6. **Windows**: los scripts y rutas están pensados para Windows, pero las pruebas
    corrieron en Linux.

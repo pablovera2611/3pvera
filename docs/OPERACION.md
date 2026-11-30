@@ -53,7 +53,15 @@ local y ejecutar `nvn subir NVN-0007`. Cuando está todo, el caso pasa solo a
 
 ## 4. Render → entrega → aviso (automático)
 
-Render (tu `render.comando` o el interno) → ajuste a ≤ 95.000.000 bytes (máximo
+Render según `render.motor` en `config.toml`:
+
+- `motor = "reel"` + `reel_dir = "…/REEL"`: usa tu kit. **Imágenes** → `reel.py` (un
+  audio, una imagen por escena, subtítulos). **Voxel con director** → `construir.py` con
+  `director/guion.json` (necesita Node y la skill hyperframes; tarda 20–40 min).
+  **Imágenes + voxel de fondo** → render interno (el kit no lo cubre todavía).
+- `motor = "interno"`: render básico de respaldo, sin subtítulos.
+
+Después: render → ajuste a ≤ 95.000.000 bytes (máximo
 100.000.000) → validación → portada → subida a `entrega/<intento>/` → la cola confirma los
 tres archivos → **Lista para publicar** → Telegram con título, enlace y descripción.
 

@@ -85,9 +85,33 @@ def cmd_verificar(cfg, a):
     from . import voz
 
     linea("✔" if voz.disponible(cfg["elevenlabs"]) else "·", "ElevenLabs " + ("configurado" if voz.disponible(cfg["elevenlabs"]) else "sin credenciales (se acepta audio manual)"))
-    linea("✔" if cfg["render"]["comando"] else "·", "Render: " + (str(cfg["render"]["comando"]) if cfg["render"]["comando"] else "interno de respaldo"))
+    r = cfg["render"]
+    if r["comando"]:
+        linea("✔", f"Render: comando propio {r['comando']}")
+    elif r["motor"] == "reel":
+        _verificar_reel(r, linea)
+    else:
+        linea("·", "Render: interno de respaldo (sin subtítulos; configura render.motor = \"reel\" para usar tu kit REEL)")
     linea("✔" if cfg["editorial"]["comando"] else "·", "Editorial: " + (str(cfg["editorial"]["comando"]) or "") if cfg["editorial"]["comando"] else "Editorial: manual con brief_editorial.md")
     return 0 if ok else 1
+
+
+def _verificar_reel(r: dict, linea) -> None:
+    import os
+
+    d = Path(os.path.expandvars(os.path.expanduser(r["reel_dir"] or "")))
+    if not r["reel_dir"] or not (d / "reel.py").exists():
+        linea("✖", f"Render REEL: no se encuentra reel.py en render.reel_dir ({r['reel_dir'] or 'vacío'})")
+        return
+    py = r["python"] or sys.executable
+    t = subprocess.run([py, "-c", "import PIL, numpy, imageio_ffmpeg"], capture_output=True, text=True)
+    linea("✔" if t.returncode == 0 else "✖",
+          f"Render REEL (imágenes): {d} · Python {py}" + ("" if t.returncode == 0 else f" · faltan librerías: {t.stderr.strip()[-120:]}"))
+    construir = d / "nvn-kit" / "patio4" / "director" / "construir.py"
+    cli = os.environ.get("REEL_HF_CLI") or os.path.join(os.path.expanduser("~"), ".claude", "skills", "hyperframes", "scripts", "plugin-cli.mjs")
+    ok_voxel = construir.exists() and os.path.exists(cli) and shutil.which("node")
+    linea("✔" if ok_voxel else "·", "Render REEL (voxel/director): " + ("listo" if ok_voxel else
+          "incompleto (necesita construir.py, Node y la skill hyperframes; solo si usas el estilo voxel con director)"))
 
 
 def cmd_conectar_drive(cfg, a):

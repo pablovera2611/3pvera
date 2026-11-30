@@ -2,10 +2,11 @@
 
 Prioridad:
   1. `video_existente` en expediente.json → se usa ese MP4 (casos ya renderizados).
-  2. `render.comando` en la config → TU comando de render actual (Remotion, Blender,
-     script propio…). Se le pasan rutas absolutas mediante marcadores:
-        {caso} {expediente} {salida} {estilo} {fps} {ancho} {alto} {audio}
-  3. Render interno de respaldo (FFmpeg + Pillow): imágenes con movimiento sobre la
+  2. `render.comando` en la config → un comando propio. Se le pasan rutas absolutas
+     mediante marcadores: {caso} {expediente} {salida} {estilo} {fps} {ancho} {alto} {audio}
+  3. `render.motor = "reel"` → tu kit REEL (reel.py para imágenes, construir.py para
+     el director voxel). Ver nvn/render_reel.py.
+  4. Render interno de respaldo (FFmpeg + Pillow): imágenes con movimiento sobre la
      narración, en los tres estilos. Sirve para probar el circuito completo.
 """
 from __future__ import annotations
@@ -38,7 +39,46 @@ def renderizar(caso_dir: Path, exp: dict, salida: Path, cfg_render: dict, cancel
         return salida
     if cfg_render.get("comando"):
         return _externo(caso_dir, exp, salida, cfg_render, cancelar)
+    if cfg_render.get("motor") == "reel":
+        from . import render_reel
+
+        return render_reel.renderizar(caso_dir, exp, salida, cfg_render, cancelar)
     return interno(caso_dir, exp, salida, cfg_render, cancelar)
+
+
+def correr_cancelable(args, cwd=None, timeout: float = 3600, cancelar: threading.Event | None = None,
+                      shell: bool = False, env: dict | None = None) -> str:
+    """Ejecuta un comando largo. Se corta si `cancelar` se activa (reserva perdida) o vence `timeout`.
+
+    Devuelve la salida combinada; lanza ErrorRender si falla.
+    """
+    p = subprocess.Popen(args, cwd=cwd, shell=shell, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                         text=True, encoding="utf-8", errors="replace")
+    lineas: list[str] = []
+
+    def leer():
+        for linea in p.stdout:
+            lineas.append(linea)
+            if len(lineas) > 600:
+                del lineas[:300]
+
+    th = threading.Thread(target=leer, daemon=True)
+    th.start()
+    ev = cancelar if cancelar is not None else threading.Event()
+    transcurrido = 0.0
+    while p.poll() is None:
+        if ev.wait(1.0):
+            p.kill()
+            raise ErrorRender("Render cancelado: se perdió la reserva")
+        transcurrido += 1.0
+        if transcurrido > timeout:
+            p.kill()
+            raise ErrorRender(f"El render excedió {int(timeout)} s (sube render.timeout_seg si es normal)")
+    th.join(timeout=5)
+    salida = "".join(lineas)
+    if p.returncode != 0:
+        raise ErrorRender(f"El comando terminó con código {p.returncode}: {salida[-1200:]}")
+    return salida
 
 
 def _externo(caso_dir, exp, salida, cfg, cancelar):
@@ -53,35 +93,9 @@ def _externo(caso_dir, exp, salida, cfg, cancelar):
         args, shell = cmd.format(**{k: f'"{v}"' for k, v in marcas.items()}), True
     else:
         args, shell = [str(a).format(**marcas) for a in cmd], False
-    cwd = cfg.get("directorio") or None
     log.info("Render externo: %s", args)
-    p = subprocess.Popen(args, cwd=cwd, shell=shell, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                         encoding="utf-8", errors="replace")
-    salida_txt: list[str] = []
-
-    def leer():
-        for linea in p.stdout:
-            salida_txt.append(linea)
-            if len(salida_txt) > 400:
-                del salida_txt[:200]
-
-    th = threading.Thread(target=leer, daemon=True)
-    th.start()
-    limite = float(cfg.get("timeout_seg", 3600))
-    paso = 0.0
-    while p.poll() is None:
-        if cancelar is not None and cancelar.wait(1.0):
-            p.kill()
-            raise ErrorRender("Render cancelado: se perdió la reserva")
-        elif cancelar is None:
-            threading.Event().wait(1.0)
-        paso += 1.0
-        if paso > limite:
-            p.kill()
-            raise ErrorRender(f"Render excedió {int(limite)} s")
-    th.join(timeout=5)
-    if p.returncode != 0:
-        raise ErrorRender(f"El comando de render terminó con código {p.returncode}: {''.join(salida_txt)[-1200:]}")
+    correr_cancelable(args, cwd=cfg.get("directorio") or None, timeout=float(cfg.get("timeout_seg", 3600)),
+                      cancelar=cancelar, shell=shell)
     if not salida.exists() or salida.stat().st_size == 0:
         raise ErrorRender(f"El comando de render no generó {salida}")
     return salida

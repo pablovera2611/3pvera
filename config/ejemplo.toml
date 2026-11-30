@@ -36,12 +36,16 @@ estabilidad = 0.55
 comando = ""
 
 [render]
-# Tu comando de render actual. Marcadores: {caso} {expediente} {salida} {estilo} {fps} {ancho} {alto} {audio}
-# Ejemplo: comando = ["npx", "remotion", "render", "NVN", "{salida}", "--props={expediente}"]
-# Vacío = render interno de respaldo (imágenes con movimiento + narración).
+# Motor de render. Tres opciones (de mayor a menor prioridad):
+#   comando = [...]   un comando propio (marcadores {caso} {expediente} {salida} {estilo} {fps} {ancho} {alto} {audio})
+#   motor = "reel"    tu kit REEL: reel.py (imágenes con subtítulos) y el director voxel (construir.py)
+#   motor = "interno" render básico de respaldo (sin subtítulos), útil para probar el circuito
+motor = "interno"
+reel_dir = ""          # carpeta REEL (la que contiene reel.py y nvn-kit/), ej. "C:/Users/3pvera/OneDrive/REEL"
+python = ""            # Python que ejecuta reel.py/construir.py; vacío = el de nvn. Para el director voxel usa el de tu REEL
 comando = ""
-directorio = ""        # carpeta donde se ejecuta tu comando de render (relativa a este archivo o absoluta)
-timeout_seg = 3600
+directorio = ""        # carpeta donde se ejecuta "comando" (relativa a este archivo o absoluta)
+timeout_seg = 10800    # el director voxel con HyperFrames tarda 20-40 min por reel
 ancho = 1080
 alto = 1920
 fps = 30               # la tasa de fotogramas del proyecto; el ajuste de peso la conserva

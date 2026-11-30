@@ -130,6 +130,8 @@ def validar(exp: dict) -> list[str]:
                 e.append(f"hechos[{i}].tipo debe ser testimonio, coincidencia o verificado")
             elif h["tipo"] == "verificado" and not h.get("respaldo"):
                 e.append(f"hechos[{i}] marcado como verificado sin respaldo")
+    if exp.get("director") and not _ruta_relativa_segura(exp["director"]):
+        e.append("director debe ser una ruta relativa dentro del caso")
     audio = exp.get("audio") or {}
     if audio.get("archivo") and not _ruta_relativa_segura(audio["archivo"]):
         e.append("audio.archivo debe ser una ruta relativa dentro del caso")
@@ -188,6 +190,11 @@ def estado_materiales(caso_dir: Path, exp: dict | None) -> tuple[bool, list[str]
     falta = []
     if not audio_narracion(caso_dir, exp):
         falta.append("audio (audio/narracion.mp3)")
+    if exp.get("director"):
+        # Voxel con el director de REEL: no hacen falta imágenes por escena, sí su guion.json.
+        if not (caso_dir / exp["director"]).exists():
+            falta.append(f"guion del director ({exp['director']})")
+        return not falta, falta
     sin_img = [s["id"] for i, s in enumerate(exp["escenas"]) if not imagen_escena(caso_dir, s, i)]
     if sin_img:
         falta.append(f"imágenes {len(exp['escenas']) - len(sin_img)}/{len(exp['escenas'])} (faltan {', '.join(sin_img[:6])})")
@@ -199,7 +206,7 @@ def estado_materiales(caso_dir: Path, exp: dict | None) -> tuple[bool, list[str]
 def huella(caso_dir: Path, exp: dict) -> str:
     """Huella de los insumos del render: si no cambia, el MP4 final se reutiliza."""
     h = hashlib.sha256()
-    h.update(json.dumps({k: exp.get(k) for k in ("estilo", "escenas", "formato", "video_existente", "guion_voz")},
+    h.update(json.dumps({k: exp.get(k) for k in ("estilo", "escenas", "formato", "video_existente", "guion_voz", "director")},
                         sort_keys=True, ensure_ascii=False).encode())
     archivos = []
     if video_existente(caso_dir, exp):
@@ -215,6 +222,8 @@ def huella(caso_dir: Path, exp: dict) -> str:
         f = fondo_voxel(caso_dir, exp)
         if f:
             archivos.append(f)
+    if exp.get("director") and (caso_dir / exp["director"]).exists():
+        archivos.append(caso_dir / exp["director"])
     for p in archivos:
         st = p.stat()
         h.update(f"{p.relative_to(caso_dir).as_posix()}|{st.st_size}".encode())

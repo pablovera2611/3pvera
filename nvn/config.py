@@ -54,7 +54,10 @@ DEFECTO: dict[str, Any] = {
     },
     "editorial": {"comando": "", "timeout_seg": 900},
     "render": {
-        "comando": "",  # vacío = render interno de respaldo
+        "motor": "interno",  # interno | reel (tu kit REEL)
+        "reel_dir": "",      # carpeta REEL (con reel.py y nvn-kit/) cuando motor = "reel"
+        "python": "",        # Python que ejecuta reel.py / construir.py (vacío = el de nvn)
+        "comando": "",  # comando propio (tiene prioridad sobre motor)
         "directorio": "",
         "timeout_seg": 3600,
         "ancho": 1080,

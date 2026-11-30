@@ -220,7 +220,7 @@ class Trabajador:
     def etapa_preparar(self, t, caso, res):
         d = self.bajar(t["id"])
         editorial.escribir_relato(d, caso)
-        editorial.brief(d, caso)
+        editorial.brief(d, caso, self.cfg["render"].get("reel_dir"))
         exp = X.cargar(d)
         cmd = self.cfg["editorial"].get("comando")
         if exp is None and cmd:
