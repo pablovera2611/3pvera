@@ -1,6 +1,6 @@
 # Qué quedó verificado y qué requiere prueba real
 
-Ejecutar: `python -m pytest -q` y `node --test tests/*.test.js` (29 pruebas).
+Ejecutar: `python -m pytest -q` y `node --test tests/*.test.js` (30 pruebas).
 
 ## Verificado con pruebas automáticas (servicios simulados)
 

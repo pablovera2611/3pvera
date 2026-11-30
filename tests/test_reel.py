@@ -190,3 +190,24 @@ def test_comando_propio_tiene_prioridad(tmp_path, reel):
                     "-pix_fmt", "yuv420p", str(base)], check=True)
     out = render.renderizar(d, exp, tmp_path / "salida.mp4", cfg(reel, comando=[sys.executable, str(script), str(base), "{salida}"]))
     assert out.exists() and not (reel / "proyectos").exists()
+
+
+def test_config_reel_escribe_en_la_seccion_render(tmp_path, reel, capsys):
+    from nvn.cli import main
+    cfgp = tmp_path / "config.toml"
+    cfgp.write_text('[equipo]\nnombre = "pc"\ndatos_dir = "%s"\n\n[render]\nmotor = "interno"\nfps = 30\n\n[video]\npreset = "medium"\n'
+                    % (tmp_path / "datos").as_posix(), encoding="utf-8")
+    assert main(["--config", str(cfgp), "config-reel", str(reel)]) == 0
+    from nvn import config as C
+    c = C.cargar(cfgp)
+    assert c["render"]["motor"] == "reel" and c["render"]["reel_dir"] == str(reel).replace("\\", "/")
+    assert c["render"]["fps"] == 30 and c["video"]["preset"] == "medium"
+    assert not cfgp.read_bytes().startswith(b"\xef\xbb\xbf")
+    # carpeta equivocada: no escribe nada
+    antes = cfgp.read_text(encoding="utf-8")
+    assert main(["--config", str(cfgp), "config-reel", str(tmp_path / "nada")]) == 1
+    assert cfgp.read_text(encoding="utf-8") == antes
+    # sección sin las claves (instalación antigua): las agrega
+    cfgp.write_text('[equipo]\nnombre = "pc"\ndatos_dir = "%s"\n[render]\nfps = 30\n' % (tmp_path / "datos").as_posix(), encoding="utf-8")
+    assert main(["--config", str(cfgp), "config-reel", str(reel)]) == 0
+    assert C.cargar(cfgp)["render"]["motor"] == "reel"

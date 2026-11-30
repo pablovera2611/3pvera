@@ -114,6 +114,44 @@ def _verificar_reel(r: dict, linea) -> None:
           "incompleto (necesita construir.py, Node y la skill hyperframes; solo si usas el estilo voxel con director)"))
 
 
+def _poner_en_seccion(texto: str, seccion: str, pares: dict) -> str:
+    """Pone/actualiza claves dentro de una sección de un TOML sin tocar el resto."""
+    import re
+
+    lineas = texto.splitlines()
+    ini = next((i for i, l in enumerate(lineas) if l.strip() == f"[{seccion}]"), None)
+    if ini is None:
+        lineas += ["", f"[{seccion}]"]
+        ini = len(lineas) - 1
+    fin = next((i for i in range(ini + 1, len(lineas)) if lineas[i].strip().startswith("[")), len(lineas))
+    for clave, valor in pares.items():
+        linea = f"{clave} = {json.dumps(valor, ensure_ascii=False)}"
+        idx = next((i for i in range(ini + 1, fin) if re.match(rf"\s*{clave}\s*=", lineas[i])), None)
+        if idx is not None:
+            lineas[idx] = linea
+        else:
+            lineas.insert(ini + 1, linea)
+            fin += 1
+    return "\n".join(lineas) + "\n"
+
+
+def cmd_config_reel(cfg, a):
+    import os
+
+    carpeta = Path(os.path.expandvars(os.path.expanduser(a.carpeta.strip().strip('"'))))
+    if not (carpeta / "reel.py").exists():
+        print(f"No encuentro reel.py en {carpeta}.\n¿Terminó INSTALAR.bat? Revisa que la ruta sea la carpeta REEL (la que contiene reel.py).")
+        return 1
+    destino = cfg.ruta or (C.DIR_USUARIO / "config.toml")
+    if not destino.exists():
+        print(f"No existe {destino}. Ejecuta primero el instalador de nvn.")
+        return 1
+    texto = destino.read_text(encoding="utf-8-sig")
+    nuevo = _poner_en_seccion(texto, "render", {"motor": "reel", "reel_dir": str(carpeta).replace("\\", "/")})
+    destino.write_text(nuevo, encoding="utf-8")  # UTF-8 sin BOM
+    print(f"Listo: {destino}\n  motor = reel\n  reel_dir = {str(carpeta).replace(chr(92), '/')}\nAhora ejecuta: nvn verificar")
+
+
 def cmd_conectar_drive(cfg, a):
     d = _drive(cfg, interactivo=True)
     print(f"Drive conectado. Carpeta raíz: {d.enlace_carpeta(getattr(d, 'raiz_id', ''))}")
@@ -380,6 +418,9 @@ def main(argv=None):
     p = sp.add_parser("validar", help="valida expediente.json y materiales de una carpeta de caso")
     p.add_argument("carpeta")
 
+    p = sp.add_parser("config-reel", help="conecta el render con tu carpeta REEL (escribe config.toml por ti)")
+    p.add_argument("carpeta", help="carpeta REEL (la que contiene reel.py)")
+
     p = sp.add_parser("cola-local", help="inicia el simulador local de la cola (pruebas / sin conexión)")
     p.add_argument("--puerto", type=int, default=8765)
     p.add_argument("--estado")
@@ -398,7 +439,7 @@ def main(argv=None):
         "pausar": lambda c, x: cmd_pausa(c, x, False), "activar": lambda c, x: cmd_pausa(c, x, True),
         "estado": cmd_estado, "aprobar": cmd_aprobar, "publicada": cmd_publicada, "reintentar": cmd_reintentar,
         "abrir": cmd_abrir, "subir": cmd_subir, "ajustar-video": cmd_ajustar, "portada": cmd_portada,
-        "validar": cmd_validar, "cola-local": cmd_cola_local,
+        "validar": cmd_validar, "cola-local": cmd_cola_local, "config-reel": cmd_config_reel,
     }
     try:
         return tabla[a.cmd](cfg, a) or 0
