@@ -65,10 +65,16 @@ class Reserva:
             except ErrorCola as e:
                 log.warning("No se pudo renovar la reserva (%s); se reintenta", e)
                 continue
+            if self._fin.is_set():
+                return  # el trabajo ya terminó: la reserva se cerró a propósito
             if not r.get("ok"):
                 log.error("Reserva perdida para %s: %s", self.t["intento"], r.get("code"))
                 self.perdida.set()
                 return
+
+    def detener(self):
+        """Termina la renovación (se llama apenas el intento se cierra en la cola)."""
+        self._fin.set()
 
     def verificar(self):
         if self.perdida.is_set():
@@ -90,6 +96,7 @@ class Trabajador:
         self.casos_dir.mkdir(parents=True, exist_ok=True)
         c = cfg["cola"]
         self.seg_reserva, self.cada, self.espera = int(c["reserva_seg"]), int(c["renovar_seg"]), int(c["espera_seg"])
+        self._reserva_actual: Reserva | None = None
 
     # ------------------------------------------------------------ bucle
 
@@ -132,15 +139,18 @@ class Trabajador:
         self.cola.llamar("senal", equipo=self.equipo, trabajo=f"{t['id']} {etapa}")
         resultado = {"id": t["id"], "etapa": etapa, "intento": t["intento"]}
         with Reserva(self.cola, self.equipo, t, self.seg_reserva, self.cada) as res:
+            self._reserva_actual = res
             try:
                 salida = getattr(self, f"etapa_{etapa}")(t, caso, res)
                 res.verificar()
+                res.detener()
                 r = self.cola.llamar("completar", equipo=self.equipo, id=t["id"], intento=t["intento"], resultado=salida)
                 if not r.get("ok") and not self._ya_aplicado(t, salida):
                     raise ReservaPerdida(r.get("code", "") + " " + r.get("error", ""))
                 resultado.update(ok=True, salida=salida)
                 log.info("✔ %s · %s", t["id"], etapa)
             except Esperar as e:
+                res.detener()
                 self.cola.llamar("esperar", equipo=self.equipo, id=t["id"], intento=t["intento"], falta=", ".join(e.falta),
                                  segundos=max(60, self.espera * 3), carpeta=caso.get("DriveCarpeta") or "",
                                  titulo=t.get("_titulo", ""))
@@ -166,6 +176,8 @@ class Trabajador:
 
     def _fallar(self, t, msg, intervencion):
         log.error("✖ %s · %s: %s", t["id"], t["etapa"], msg)
+        if self._reserva_actual is not None:
+            self._reserva_actual.detener()
         try:
             self.cola.llamar("fallar", equipo=self.equipo, id=t["id"], intento=t["intento"], error=msg[:900],
                              intervencion=intervencion)
