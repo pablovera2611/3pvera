@@ -1,0 +1,57 @@
+# Configuración de UN equipo. Copia este archivo a  ~/.nvn/config.toml  (Windows: %USERPROFILE%\.nvn\config.toml)
+# Ambos equipos usan el mismo código; aquí solo cambian nombre, rutas y rendimiento.
+# Las claves secretas van en ~/.nvn/secretos.toml (ver secretos.ejemplo.toml), nunca en el repositorio.
+
+[equipo]
+nombre = ""            # ej. "pc-casa" o "laptop" (distinto en cada equipo)
+datos_dir = ""         # carpeta local de trabajo, ej. "C:/NVN/datos" (vacío = ~/.nvn/datos)
+
+[cola]
+url = ""               # URL de la aplicación web de Apps Script (termina en /exec)
+reserva_seg = 900      # duración de una reserva; se renueva sola mientras el equipo trabaja
+renovar_seg = 60       # cada cuánto se renueva
+espera_seg = 60        # pausa entre consultas cuando no hay trabajo
+
+[drive]
+modo = "api"
+carpeta_raiz = "NVN Producción"   # se crea en tu Drive si no existe
+carpeta_raiz_id = ""              # opcional: ID de una carpeta existente
+cliente_oauth = "~/.nvn/cliente_oauth.json"
+token = "~/.nvn/token_drive.json"
+
+[aviso]
+canal = "telegram"     # telegram | email | archivo
+
+[elevenlabs]
+voice_id = ""          # tu voz configurada (el Archivero)
+model_id = "eleven_multilingual_v2"
+velocidad = 0.92       # pausado
+estabilidad = 0.55
+
+[editorial]
+# Herramienta que lee brief_editorial.md por la entrada estándar y escribe expediente.json.
+# Vacío = la haces tú con Antigravity/Claude Code/Codex abriendo la carpeta del caso.
+# Ejemplo Claude Code:  comando = ["claude", "-p", "--permission-mode", "acceptEdits"]
+# Ejemplo Codex:        comando = ["codex", "exec", "-"]
+comando = ""
+
+[render]
+# Tu comando de render actual. Marcadores: {caso} {expediente} {salida} {estilo} {fps} {ancho} {alto} {audio}
+# Ejemplo: comando = ["npx", "remotion", "render", "NVN", "{salida}", "--props={expediente}"]
+# Vacío = render interno de respaldo (imágenes con movimiento + narración).
+comando = ""
+directorio = ""        # carpeta donde se ejecuta tu comando de render (relativa a este archivo o absoluta)
+timeout_seg = 3600
+ancho = 1080
+alto = 1920
+fps = 30               # la tasa de fotogramas del proyecto; el ajuste de peso la conserva
+
+[video]
+max_bytes = 100000000      # límite obligatorio por MP4 entregable
+objetivo_bytes = 95000000  # margen
+audio_kbps = 128
+preset = "medium"          # rendimiento: "slow" en el PC de la casa, "medium"/"fast" en la laptop
+hilos = 0                  # 0 = automático
+
+[portada]
+fuente = ""            # opcional: ruta a la tipografía de títulos NVN (.ttf)

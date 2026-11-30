@@ -1,0 +1,388 @@
+"""Línea de comandos NVN. Ejecuta `nvn --help` (o `python -m nvn --help`)."""
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+from . import config as C
+from . import expediente as X
+from . import historias, media, portada
+from .cola import Cola, ErrorCola
+
+log = logging.getLogger("nvn")
+
+
+def _logging(cfg, verboso: bool):
+    fmt = "%(asctime)s %(levelname)-7s %(message)s"
+    handlers = [logging.StreamHandler(sys.stdout)]
+    try:
+        d = cfg.datos_dir / "registros"
+        d.mkdir(parents=True, exist_ok=True)
+        handlers.append(logging.FileHandler(d / f"{cfg.equipo}.log", encoding="utf-8"))
+    except OSError:
+        pass
+    logging.basicConfig(level=logging.DEBUG if verboso else logging.INFO, format=fmt, datefmt="%H:%M:%S",
+                        handlers=handlers, force=True)
+    for ruidoso in ("googleapiclient", "urllib3", "google_auth_httplib2"):
+        logging.getLogger(ruidoso).setLevel(logging.WARNING)
+
+
+def _cola(cfg) -> Cola:
+    return Cola(cfg["cola"]["url"], cfg["cola"]["token"])
+
+
+def _drive(cfg, interactivo=False):
+    from . import drive
+
+    return drive.crear(cfg, interactivo=interactivo)
+
+
+def _trabajador(cfg):
+    from .trabajador import Trabajador
+
+    return Trabajador(cfg, _cola(cfg), _drive(cfg))
+
+
+def _imprimir(o):
+    print(json.dumps(o, ensure_ascii=False, indent=2))
+
+
+# ------------------------------------------------------------------ comandos
+
+def cmd_verificar(cfg, a):
+    ok = True
+
+    def linea(estado, txt):
+        nonlocal ok
+        ok = ok and estado != "✖"
+        print(f" {estado} {txt}")
+
+    print(f"Equipo: {cfg.equipo} · config: {cfg.ruta or '(sin archivo)'} · datos: {cfg.datos_dir}")
+    for b in ("ffmpeg", "ffprobe"):
+        linea("✔" if shutil.which(b) else "✖", f"{b}: {shutil.which(b) or 'no encontrado'}")
+    if shutil.which("ffmpeg"):
+        v = subprocess.run(["ffmpeg", "-hide_banner", "-encoders"], capture_output=True, text=True).stdout
+        linea("✔" if "libx264" in v else "✖", "FFmpeg con libx264")
+    try:
+        r = _cola(cfg).llamar("listar", reintentos=1)
+        linea("✔" if r.get("ok") else "✖", f"Cola: {'conectada' if r.get('ok') else r.get('error')}")
+    except ErrorCola as e:
+        linea("✖", f"Cola: {e}")
+    try:
+        _drive(cfg)
+        linea("✔", f"Drive ({cfg['drive']['modo']})")
+    except Exception as e:
+        linea("✖", f"Drive: {e}")
+    av = cfg["aviso"]
+    listo = av["canal"] == "archivo" or (av["canal"] == "telegram" and av["telegram_token"] and av["telegram_chat_id"]) or \
+        (av["canal"] == "email" and av["email_usuario"] and av["email_clave"])
+    linea("✔" if listo else "✖", f"Aviso por {av['canal']}")
+    from . import voz
+
+    linea("✔" if voz.disponible(cfg["elevenlabs"]) else "·", "ElevenLabs " + ("configurado" if voz.disponible(cfg["elevenlabs"]) else "sin credenciales (se acepta audio manual)"))
+    linea("✔" if cfg["render"]["comando"] else "·", "Render: " + (str(cfg["render"]["comando"]) if cfg["render"]["comando"] else "interno de respaldo"))
+    linea("✔" if cfg["editorial"]["comando"] else "·", "Editorial: " + (str(cfg["editorial"]["comando"]) or "") if cfg["editorial"]["comando"] else "Editorial: manual con brief_editorial.md")
+    return 0 if ok else 1
+
+
+def cmd_conectar_drive(cfg, a):
+    d = _drive(cfg, interactivo=True)
+    print(f"Drive conectado. Carpeta raíz: {d.enlace_carpeta(getattr(d, 'raiz_id', ''))}")
+
+
+def cmd_importar(cfg, a):
+    if a.texto or a.archivo == "-":
+        texto = sys.stdin.read() if (a.archivo == "-" or not a.archivo) else Path(a.archivo).read_text(encoding="utf-8")
+        hs = historias.desde_texto(texto, permiso=a.permiso if a.permiso is not None else "Pendiente")
+    else:
+        coms = historias.leer_comentarios(Path(a.archivo))
+        hs = historias.agrupar_hilos(coms, Path(a.archivo).name, a.minimo)
+        if a.permiso is not None:
+            for h in hs:
+                h.permiso = a.permiso
+        print(f"{len(coms)} comentarios → {len(hs)} hilos con relato")
+    for h in hs:
+        historias.evaluar(h)
+    r = _cola(cfg).exigir("importar", items=[h.a_item() for h in hs])
+    print(f"Nuevas: {len(r['creados'])} · ya existían: {len(r['duplicados'])} · hilos actualizados: {len(r['actualizados'])}")
+    if r["creados"]:
+        print("IDs:", ", ".join(r["creados"]))
+
+
+def cmd_proponer(cfg, a):
+    casos = _cola(cfg).exigir("listar", estado="Candidata")["casos"]
+    hs = []
+    for c in casos:
+        h = historias.Historia(clave=c["ID"], relato=c.get("Relato", ""), permiso=c.get("Permiso", ""))
+        h.respuestas = [historias.Comentario(texto=t) for t in (c.get("Respuestas") or "").split("\n") if t.strip()]
+        hs.append(h)
+    sel = historias.seleccion_corta(hs, a.n)
+    rep = historias.informe(sel).replace("## ", "## ", 1)
+    for h in sel:
+        rep = rep.replace(f"Puntaje {h.puntaje}", f"{h.clave} · Puntaje {h.puntaje}", 1)
+    salida = cfg.datos_dir / "seleccion_corta.md"
+    salida.parent.mkdir(parents=True, exist_ok=True)
+    salida.write_text(rep, encoding="utf-8")
+    for h in sel:
+        print(f"{h.clave}  {h.puntaje:5}  {h.evidencia:<32} {h.gancho[:90]}")
+    print(f"\nInforme: {salida}\nAprueba desde el celular: Estado = Aprobada y elige Estilo.")
+
+
+def cmd_caso_existente(cfg, a):
+    video = Path(a.video)
+    if not video.exists():
+        sys.exit(f"No existe {video}")
+    desc = Path(a.descripcion_archivo).read_text(encoding="utf-8") if a.descripcion_archivo else (a.descripcion or "")
+    cola = _cola(cfg)
+    clave = "existente:" + video.name
+    r = cola.exigir("importar", items=[{"clave": clave, "relato": a.relato or f"Caso existente: {video.name}",
+                                        "titulo": a.titulo, "estilo": a.estilo, "referencia": str(video.name),
+                                        "fuente": "Caso existente", "permiso": "No aplica"}])
+    id_ = (r["creados"] or r["duplicados"] or r["actualizados"])[0]
+    d = cfg.datos_dir / "casos" / id_
+    d.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(video, d / "video_existente.mp4")
+    if a.portada:
+        portada.normalizar(Path(a.portada), d / "portada.jpg")
+    exp = {"version": 1, "id": id_, "titulo": a.titulo, "estilo": X.estilo_clave(a.estilo),
+           "video_existente": "video_existente.mp4", "portada": {"texto": a.texto_portada or a.titulo, "segundo": a.segundo},
+           "publicacion": {"titulo": a.titulo, "descripcion": desc}}
+    X.guardar(d, exp)
+    (d / "descripcion.txt").write_text(X.texto_descripcion(exp), encoding="utf-8")
+    dr = _drive(cfg)
+    dr.sincronizar_subida(d, dr.carpeta(f"casos/{id_}"))
+    cola.exigir("actualizar", id=id_, campos={"Estado": "Lista para render"})
+    cola.exigir("reintentar", id=id_, etapa="render")
+    print(f"{id_} listo para el circuito render → validación/peso → portada → Drive → aviso.")
+    print(f"Procésalo ahora con:  nvn trabajar --caso {id_}")
+
+
+def cmd_trabajar(cfg, a):
+    t = _trabajador(cfg)
+    if a.caso:
+        hechos = 0
+        while True:
+            r = t.una_vez(solo_id=a.caso)
+            if not r or not r.get("ok"):
+                if r:
+                    _imprimir(r)
+                break
+            hechos += 1
+        c = t.cola.exigir("obtener", id=a.caso)["caso"]
+        print(f"{a.caso}: {c['Estado']} · etapa pendiente: {c.get('Etapa') or '—'} · error: {c.get('Error') or '—'}")
+        if c.get("DriveEnlace"):
+            print("Drive:", c["DriveEnlace"])
+        return 0 if not c.get("Error") else 1
+    if a.una_vez:
+        r = t.una_vez(a.etapas)
+        _imprimir(r) if r else print("Sin trabajos disponibles.")
+        return
+    t.bucle(a.etapas)
+
+
+def cmd_pausa(cfg, a, activo: bool):
+    eq = a.equipo or cfg.equipo
+    _cola(cfg).exigir("activarEquipo", equipo=eq, activo=activo)
+    print(f"Equipo {eq}: {'ACTIVO (toma trabajos)' if activo else 'EN PAUSA (no toma trabajos nuevos)'}")
+
+
+def cmd_estado(cfg, a):
+    cola = _cola(cfg)
+    if a.id:
+        _imprimir(cola.exigir("obtener", id=a.id)["caso"])
+        return
+    r = cola.exigir("listar")
+    for c in r["casos"]:
+        if c["Estado"] in ("Publicada", "Descartada") and not a.todos:
+            continue
+        res = f" [{c['ReservaEquipo']} {c['ReservaEtapa']}]" if c.get("ReservaIntento") else ""
+        err = f"  ⚠ {c['Error']}" if c.get("Error") else ""
+        falta = f"  falta: {c['Falta']}" if c.get("Falta") else ""
+        print(f"{c['ID']}  {c['Estado']:<20} {c.get('Etapa') or '':<10} {str(c.get('Titulo') or c.get('Gancho') or '')[:40]:<40}{res}{falta}{err}")
+    print("\nEquipos:")
+    for w in r.get("equipos", []):
+        print(f"  {w['Equipo']:<16} {'activo' if w.get('Activo') not in (False, 'FALSE', 'false') else 'pausado'}  última señal {w.get('UltimaSenal')}  {w.get('TrabajoActual') or ''}")
+
+
+def cmd_aprobar(cfg, a):
+    campos = {"Estado": "Aprobada"}
+    if a.estilo:
+        campos["Estilo"] = a.estilo
+    _cola(cfg).exigir("actualizar", id=a.id, campos=campos)
+    print(f"{a.id} aprobada.")
+
+
+def cmd_publicada(cfg, a):
+    _cola(cfg).exigir("actualizar", id=a.id, campos={"Estado": "Publicada"})
+    print(f"{a.id} marcada como publicada.")
+
+
+def cmd_reintentar(cfg, a):
+    _cola(cfg).exigir("reintentar", id=a.id, etapa=a.etapa)
+    print(f"{a.id}: error limpiado{', etapa ' + a.etapa if a.etapa else ''}. Lo tomará el próximo equipo activo.")
+
+
+def cmd_abrir(cfg, a):
+    from .trabajador import Trabajador
+
+    t = Trabajador(cfg, _cola(cfg), _drive(cfg))
+    d = t.bajar(a.id)
+    print(d)
+
+
+def cmd_subir(cfg, a):
+    d = cfg.datos_dir / "casos" / a.id
+    if not d.exists():
+        sys.exit(f"No existe {d}. Usa primero: nvn abrir {a.id}")
+    exp = X.cargar(d)
+    if exp:
+        p = X.validar(exp)
+        if p:
+            print("⚠ expediente.json con problemas:\n - " + "\n - ".join(p))
+    dr = _drive(cfg)
+    s = dr.sincronizar_subida(d, dr.carpeta(f"casos/{a.id}"))
+    print(f"Subidos {len(s)} archivos.")
+    if exp:
+        ok, falta = X.estado_materiales(d, exp)
+        print("Materiales completos." if ok else "Falta: " + ", ".join(falta))
+
+
+def cmd_ajustar(cfg, a):
+    cr = cfg["render"]
+    r = media.ajustar_peso(a.entrada, a.salida, cfg["video"], alto_base=int(cr["alto"]), ancho_base=int(cr["ancho"]))
+    i = media.validar(r.ruta, int(cfg["video"]["max_bytes"]), decodificar=bool(cfg["video"]["validar_decodificacion"]))
+    print(f"{r.ruta}: {r.bytes:,} bytes · {r.resolucion} · {i.fps} fps · {'recodificado' if r.recodificado else 'sin recodificar'} {r.nota}".replace(",", "."))
+
+
+def cmd_portada(cfg, a):
+    exp = {"titulo": a.titulo, "portada": {"texto": a.titulo}}
+    p, o = portada.generar(Path(a.caso or "."), exp, Path(a.video) if a.video else None, Path(a.salida),
+                           cfg["portada"].get("fuente") or "", a.segundo)
+    print(f"{p} ({o})")
+
+
+def cmd_validar(cfg, a):
+    d = Path(a.carpeta)
+    exp = X.cargar(d)
+    if exp is None:
+        sys.exit("No hay expediente.json")
+    p = X.validar(exp)
+    print("Expediente válido." if not p else "Problemas:\n - " + "\n - ".join(p))
+    ok, falta = X.estado_materiales(d, exp)
+    print("Materiales completos." if ok else "Falta: " + ", ".join(falta))
+    return 0 if not p else 1
+
+
+def cmd_cola_local(cfg, a):
+    raiz = C.RAIZ_PROYECTO
+    estado = Path(a.estado or cfg.datos_dir / "cola_local.json")
+    drive_dir = Path(a.drive or cfg["drive"].get("local_dir") or cfg.datos_dir / "drive_local")
+    args = ["node", str(raiz / "tools" / "servidor_cola_local.js"), "--puerto", str(a.puerto), "--estado", str(estado),
+            "--drive", str(drive_dir), "--token", cfg["cola"]["token"] or "local"]
+    print("Iniciando:", " ".join(args))
+    return subprocess.call(args)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="nvn", description="Flujo de producción Nadie Vio Nada")
+    ap.add_argument("--config", help="ruta a config.toml (por defecto ~/.nvn/config.toml)")
+    ap.add_argument("-v", "--verboso", action="store_true")
+    sp = ap.add_subparsers(dest="cmd", required=True)
+
+    sp.add_parser("verificar", help="revisa FFmpeg, cola, Drive y avisos")
+    sp.add_parser("conectar-drive", help="autoriza Google Drive en este equipo (abre el navegador)")
+
+    p = sp.add_parser("importar", help="importa Excel/CSV de Chat Z o relatos pegados")
+    p.add_argument("archivo", nargs="?", help="archivo .xlsx/.csv o .txt (- = pegar por la entrada estándar)")
+    p.add_argument("--texto", action="store_true", help="el archivo es texto pegado (relatos separados por ---)")
+    p.add_argument("--minimo", type=int, default=140, help="mínimo de caracteres para considerar un relato")
+    p.add_argument("--permiso", default=None, help="Pendiente | Concedido | No aplica")
+
+    p = sp.add_parser("proponer", help="selección corta de candidatas")
+    p.add_argument("-n", type=int, default=5)
+
+    p = sp.add_parser("caso-existente", help="conecta un MP4 ya hecho al circuito de entrega")
+    p.add_argument("--video", required=True)
+    p.add_argument("--titulo", required=True)
+    p.add_argument("--descripcion")
+    p.add_argument("--descripcion-archivo")
+    p.add_argument("--portada", help="imagen de portada existente (si no, se genera)")
+    p.add_argument("--texto-portada")
+    p.add_argument("--segundo", type=float, default=None, help="segundo del video para la portada")
+    p.add_argument("--estilo", default="Imágenes", choices=list(X.ESTILOS))
+    p.add_argument("--relato")
+
+    p = sp.add_parser("trabajar", help="toma y ejecuta trabajos de la cola")
+    p.add_argument("--una-vez", action="store_true")
+    p.add_argument("--caso", help="procesa solo este expediente hasta donde se pueda")
+    p.add_argument("--etapas", nargs="*", choices=["preparar", "materiales", "render", "entrega", "aviso"])
+
+    for n, h in (("pausar", "este equipo deja de tomar trabajos nuevos"), ("activar", "este equipo vuelve a tomar trabajos")):
+        p = sp.add_parser(n, help=h)
+        p.add_argument("--equipo")
+
+    p = sp.add_parser("estado", help="tablero resumido o detalle de un expediente")
+    p.add_argument("id", nargs="?")
+    p.add_argument("--todos", action="store_true")
+
+    p = sp.add_parser("aprobar")
+    p.add_argument("id")
+    p.add_argument("--estilo", choices=list(X.ESTILOS))
+    p = sp.add_parser("publicada")
+    p.add_argument("id")
+    p = sp.add_parser("reintentar", help="limpia el error y reintenta (opcional: una etapa concreta)")
+    p.add_argument("id")
+    p.add_argument("--etapa", choices=["preparar", "materiales", "render", "entrega", "aviso"])
+
+    p = sp.add_parser("abrir", help="baja la carpeta del caso desde Drive a este equipo")
+    p.add_argument("id")
+    p = sp.add_parser("subir", help="sube a Drive lo que agregaste en la carpeta local del caso")
+    p.add_argument("id")
+
+    p = sp.add_parser("ajustar-video", help="deja un MP4 bajo el máximo de bytes (H.264/AAC)")
+    p.add_argument("entrada")
+    p.add_argument("salida")
+    p = sp.add_parser("portada", help="genera una portada NVN")
+    p.add_argument("--video")
+    p.add_argument("--caso")
+    p.add_argument("--titulo", required=True)
+    p.add_argument("--segundo", type=float)
+    p.add_argument("--salida", default="portada.jpg")
+    p = sp.add_parser("validar", help="valida expediente.json y materiales de una carpeta de caso")
+    p.add_argument("carpeta")
+
+    p = sp.add_parser("cola-local", help="inicia el simulador local de la cola (pruebas / sin conexión)")
+    p.add_argument("--puerto", type=int, default=8765)
+    p.add_argument("--estado")
+    p.add_argument("--drive")
+
+    a = ap.parse_args(argv)
+    cfg = C.cargar(a.config)
+    _logging(cfg, a.verboso)
+    tabla = {
+        "verificar": cmd_verificar, "conectar-drive": cmd_conectar_drive, "importar": cmd_importar,
+        "proponer": cmd_proponer, "caso-existente": cmd_caso_existente, "trabajar": cmd_trabajar,
+        "pausar": lambda c, x: cmd_pausa(c, x, False), "activar": lambda c, x: cmd_pausa(c, x, True),
+        "estado": cmd_estado, "aprobar": cmd_aprobar, "publicada": cmd_publicada, "reintentar": cmd_reintentar,
+        "abrir": cmd_abrir, "subir": cmd_subir, "ajustar-video": cmd_ajustar, "portada": cmd_portada,
+        "validar": cmd_validar, "cola-local": cmd_cola_local,
+    }
+    try:
+        return tabla[a.cmd](cfg, a) or 0
+    except ErrorCola as e:
+        print(f"Error de cola: {e}", file=sys.stderr)
+        return 2
+    except media.ErrorMedia as e:
+        print(f"Error de video: {e}", file=sys.stderr)
+        return 3
+    except KeyboardInterrupt:
+        return 130
+
+
+if __name__ == "__main__":
+    sys.exit(main())

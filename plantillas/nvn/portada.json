@@ -1,0 +1,21 @@
+{
+  "_comentario": "Plantilla de portada NVN. Medidas en píxeles sobre 1080x1920. Las fuentes se buscan en el orden indicado; la primera que exista se usa.",
+  "ancho": 1080,
+  "alto": 1920,
+  "oscurecer": 0.35,
+  "degradado_desde": 0.45,
+  "degradado_opacidad": 0.92,
+  "color_texto": "#F2EDE4",
+  "color_acento": "#C1121F",
+  "titulo": { "tamano": 104, "tamano_min": 64, "max_lineas": 4, "margen": 80, "base_y": 1560, "interlineado": 1.08, "mayusculas": true },
+  "marca": { "texto": "NADIE VIO NADA", "tamano": 40, "y": 1660, "espaciado": 10 },
+  "franja": { "alto": 10, "ancho": 180, "y": 1610 },
+  "fuentes": [
+    "plantillas/nvn/fuentes/NVN-Titulo.ttf",
+    "C:/Windows/Fonts/impact.ttf",
+    "C:/Windows/Fonts/arialbd.ttf",
+    "/System/Library/Fonts/Supplemental/Impact.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"
+  ]
+}

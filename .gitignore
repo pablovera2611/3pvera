@@ -1,0 +1,18 @@
+# Credenciales y configuración local (nunca al repo)
+config/local.toml
+config/secretos.toml
+*.secret
+token*.json
+client_secret*.json
+.nvn/
+
+# Datos de trabajo locales
+datos/
+casos_locales/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+ffmpeg2pass*
+node_modules/

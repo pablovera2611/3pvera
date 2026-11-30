@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "nvn/expediente.schema.json",
+  "title": "Expediente NVN",
+  "type": "object",
+  "required": ["id", "titulo", "estilo", "gancho", "guion_voz", "remate", "prompt_maestro", "escenas", "portada", "publicacion"],
+  "properties": {
+    "version": {"const": 1},
+    "id": {"type": "string", "pattern": "^NVN-\\d{4,}$"},
+    "titulo": {"type": "string", "minLength": 1},
+    "estilo": {"enum": ["imagenes", "imagenes_voxel_fondo", "voxel"]},
+    "formato": {"type": "object", "properties": {"ancho": {"type": "integer"}, "alto": {"type": "integer"}, "fps": {"type": "number"}}},
+    "gancho": {"type": "string", "minLength": 1},
+    "guion_voz": {"type": "string", "minLength": 1},
+    "remate": {"type": "string", "minLength": 1},
+    "prompt_maestro": {"type": "string", "minLength": 1},
+    "fondo_voxel": {"type": "string"},
+    "video_existente": {"type": "string", "description": "Ruta relativa a un MP4 ya renderizado (casos existentes)"},
+    "escenas": {
+      "type": "array", "minItems": 3,
+      "items": {
+        "type": "object", "required": ["id", "narracion", "prompt_visual"],
+        "properties": {
+          "id": {"type": "string"}, "narracion": {"type": "string"}, "prompt_visual": {"type": "string"},
+          "relacion": {"type": "string"}, "duracion_seg": {"type": "number", "minimum": 0.5, "maximum": 30},
+          "imagen": {"type": "string"}, "fondo": {"type": "string"},
+          "movimiento": {"enum": ["acercar", "alejar", "paneo_izq", "paneo_der", "fijo"]}
+        }
+      }
+    },
+    "portada": {"type": "object", "required": ["texto"], "properties": {"texto": {"type": "string"}, "imagen": {"type": "string"}, "segundo": {"type": ["number", "null"]}}},
+    "publicacion": {"type": "object", "required": ["titulo", "descripcion"], "properties": {
+      "titulo": {"type": "string"}, "descripcion": {"type": "string"}, "llamado": {"type": "string"},
+      "hashtags": {"type": "array", "items": {"type": "string"}}}},
+    "audio": {"type": "object", "properties": {"archivo": {"type": "string"}, "fuente": {"enum": ["elevenlabs", "manual"]}}},
+    "fuente": {"type": "object", "properties": {"evidencia": {"enum": ["testimonio", "coincidencia", "verificado"]}, "sensible": {"type": "boolean"}, "permiso": {"type": "string"}}},
+    "hechos": {"type": "array", "items": {"type": "object", "required": ["afirmacion", "tipo"], "properties": {
+      "afirmacion": {"type": "string"}, "tipo": {"enum": ["testimonio", "coincidencia", "verificado"]}, "respaldo": {"type": "string"}}}},
+    "revision": {"type": "object", "properties": {"alertas": {"type": "array", "items": {"type": "string"}}}}
+  }
+}
