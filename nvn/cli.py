@@ -297,6 +297,164 @@ def cmd_abrir(cfg, a):
     print(d)
 
 
+def _caso_local(cfg, id_):
+    dr = _drive(cfg)
+    d = cfg.datos_dir / "casos" / id_
+    d.mkdir(parents=True, exist_ok=True)
+    carpeta = dr.carpeta(f"casos/{id_}")
+    dr.sincronizar_bajada(carpeta, d)
+    return dr, carpeta, d
+
+
+def cmd_expediente(cfg, a):
+    """Recibe lo que escribió Claude (expediente.json, o la respuesta pegada en un .txt)."""
+    from . import editorial
+
+    dr, carpeta, d = _caso_local(cfg, a.id)
+    previo = (d / X.NOMBRE).read_bytes() if (d / X.NOMBRE).exists() else None
+    if a.archivo:
+        src = Path(a.archivo.strip().strip('"'))
+        if not src.exists():
+            print(f"No existe {src}")
+            return 1
+        try:
+            exp = editorial._extraer_json(src.read_text(encoding="utf-8-sig"))
+        except editorial.ErrorEditorial as e:
+            print(f"No pude leer el JSON de {src.name}: {e}")
+            return 1
+        X.guardar(d, exp)
+    if X.cargar(d) is None:
+        print(f"Falta el expediente. Pega la respuesta de Claude en un archivo y ejecuta:\n  nvn expediente {a.id} \"C:\\ruta\\respuesta.txt\"")
+        return 1
+    caso = _cola(cfg).exigir("obtener", id=a.id)["caso"]
+    try:
+        exp, alertas = editorial.finalizar(d, caso, X.cargar(d))
+    except (editorial.ErrorEditorial, X.ErrorExpediente) as e:
+        # Un expediente rechazado no debe quedar como el del caso.
+        if previo is None:
+            (d / X.NOMBRE).unlink(missing_ok=True)
+        else:
+            (d / X.NOMBRE).write_bytes(previo)
+        print(f"El expediente tiene problemas: {e}\nPídele a Claude que lo corrija y vuelve a ejecutar este comando.")
+        return 1
+    dr.sincronizar_subida(d, carpeta)
+    print(f"Expediente de {a.id} listo: {len(exp['escenas'])} escenas, estilo {X.ESTILOS_INV[exp['estilo']]}.\n"
+          f"Archivos en {d}:\n"
+          f"  guion_voz.txt   → pégalo en ElevenLabs y descarga el audio\n"
+          f"  prompts.md      → prompts de las imágenes para Gemini (una por escena: e01, e02…)\n"
+          f"  descripcion.txt → título y descripción para publicar")
+    for al in alertas:
+        print(f"  ⚠ {al}")
+    print(f"\nCuando tengas el audio y el zip de imágenes:\n  nvn materiales {a.id} --audio \"C:\\ruta\\voz.mp3\" --imagenes \"C:\\ruta\\imagenes.zip\"")
+
+
+def _traer_imagenes(origen: Path, destino: Path) -> list[Path]:
+    import zipfile
+
+    destino.mkdir(parents=True, exist_ok=True)
+    out = []
+    if origen.is_dir():
+        for p in sorted(origen.iterdir()):
+            if p.suffix.lower() in X.EXT_IMAGEN:
+                shutil.copyfile(p, destino / p.name)
+                out.append(destino / p.name)
+        return out
+    with zipfile.ZipFile(origen) as z:
+        for info in z.infolist():
+            nombre = Path(info.filename).name
+            if (info.is_dir() or "__MACOSX" in info.filename or nombre.startswith(".")
+                    or Path(nombre).suffix.lower() not in X.EXT_IMAGEN):
+                continue
+            with z.open(info) as fi, open(destino / nombre, "wb") as fo:
+                shutil.copyfileobj(fi, fo)
+            out.append(destino / nombre)
+    return out
+
+
+def cmd_materiales(cfg, a):
+    """Incorpora el audio (mp3 de ElevenLabs) y las imágenes (zip de Gemini) de un caso."""
+    import tempfile
+
+    dr, carpeta, d = _caso_local(cfg, a.id)
+    exp = X.cargar(d)
+    if exp is None:
+        print(f"Primero hay que cargar el expediente:\n  nvn expediente {a.id} \"C:\\ruta\\respuesta.txt\"")
+        return 1
+    borrar_en_drive = []  # (subcarpeta, nombre) de versiones anteriores que ya no valen
+    if a.audio:
+        src = Path(a.audio.strip().strip('"'))
+        if not src.exists():
+            print(f"No existe el audio {src}")
+            return 1
+        (d / "audio").mkdir(exist_ok=True)
+        destino = d / "audio" / f"narracion{src.suffix.lower()}"
+        for viejo in (d / "audio").glob("narracion.*"):
+            if viejo.name != destino.name:
+                borrar_en_drive.append(("audio", viejo.name))
+            viejo.unlink()
+        shutil.copyfile(src, destino)
+        exp.setdefault("audio", {}).update(archivo=f"audio/{destino.name}", fuente="manual")
+        print(f"Audio: {src.name} → audio/{destino.name}")
+    if a.fondo:
+        src = Path(a.fondo.strip().strip('"'))
+        if not src.exists():
+            print(f"No existe el fondo {src}")
+            return 1
+        (d / "imagenes").mkdir(exist_ok=True)
+        nuevo_fondo = d / "imagenes" / f"fondo_voxel{src.suffix.lower()}"
+        for viejo in (d / "imagenes").glob("fondo_voxel.*"):
+            if viejo.name != nuevo_fondo.name:
+                borrar_en_drive.append(("imagenes", viejo.name))
+            viejo.unlink()
+        shutil.copyfile(src, nuevo_fondo)
+        print("Fondo voxel incorporado")
+    if a.imagenes:
+        origen = Path(a.imagenes.strip().strip('"'))
+        if not origen.exists():
+            print(f"No existe {origen}")
+            return 1
+        with tempfile.TemporaryDirectory(prefix="nvn_img_") as tmp:
+            tmp = Path(tmp)
+            traidas = _traer_imagenes(origen, tmp / "imagenes")
+            asignadas = {}
+            for i, esc in enumerate(exp["escenas"]):
+                img = X.imagen_escena(tmp, {"id": esc["id"]}, i)
+                if img:
+                    asignadas[esc["id"]] = (i, img)
+            sobran = [p.name for p in traidas if p not in {v[1] for v in asignadas.values()}]
+            if not asignadas:
+                print(f"No pude asignar ninguna imagen a las escenas ({len(traidas)} archivos de imagen).\n"
+                      f"Nómbralas con el número de la escena: 01.png, 02.png… (o e01, plano01…) y repite.")
+                return 1
+            (d / "imagenes").mkdir(exist_ok=True)
+            for sid, (i, img) in asignadas.items():
+                esc = exp["escenas"][i]
+                viejo = X.imagen_escena(d, esc, i)
+                canon = d / "imagenes" / f"{sid}{img.suffix.lower()}"
+                if viejo and viejo != canon:
+                    viejo.unlink()  # reemplaza la anterior aunque tenga otra extensión
+                    borrar_en_drive.append(("imagenes", viejo.name))
+                shutil.copyfile(img, canon)
+            print(f"Imágenes: {len(asignadas)} de {len(exp['escenas'])} escenas asignadas")
+            if sobran:
+                print("  Sin asignar (no se usaron): " + ", ".join(sobran[:8]))
+    X.guardar(d, exp)
+    dr.sincronizar_subida(d, carpeta)
+    for sub, nombre in borrar_en_drive:
+        cid = dr.carpeta(f"casos/{a.id}/{sub}")
+        for f in dr.listar(cid):
+            if f.nombre == nombre:
+                dr.eliminar(f.id)
+    completo, falta = X.estado_materiales(d, exp)
+    if completo:
+        # Que el trabajador lo tome sin esperar el intervalo de revisión.
+        _cola(cfg).llamar("reintentar", id=a.id)
+        print(f"\nMateriales completos ✔. El trabajador lo toma solo (nvn trabajar), o ahora mismo:\n  nvn trabajar --caso {a.id}")
+        return 0
+    print("\nTodavía falta: " + ", ".join(falta))
+    return 0
+
+
 def cmd_subir(cfg, a):
     d = cfg.datos_dir / "casos" / a.id
     if not d.exists():
@@ -403,6 +561,14 @@ def main(argv=None):
 
     p = sp.add_parser("abrir", help="baja la carpeta del caso desde Drive a este equipo")
     p.add_argument("id")
+    p = sp.add_parser("expediente", help="recibe el expediente.json que escribió Claude y prepara guion de voz y prompts")
+    p.add_argument("id")
+    p.add_argument("archivo", nargs="?", help="expediente.json, o un .txt con la respuesta de Claude pegada")
+    p = sp.add_parser("materiales", help="incorpora el audio (ElevenLabs) y el zip de imágenes (Gemini) de un caso")
+    p.add_argument("id")
+    p.add_argument("--audio")
+    p.add_argument("--imagenes", help="zip o carpeta con las imágenes")
+    p.add_argument("--fondo", help="imagen de fondo voxel (estilo imágenes + voxel de fondo)")
     p = sp.add_parser("subir", help="sube a Drive lo que agregaste en la carpeta local del caso")
     p.add_argument("id")
 
@@ -438,7 +604,7 @@ def main(argv=None):
         "proponer": cmd_proponer, "caso-existente": cmd_caso_existente, "trabajar": cmd_trabajar,
         "pausar": lambda c, x: cmd_pausa(c, x, False), "activar": lambda c, x: cmd_pausa(c, x, True),
         "estado": cmd_estado, "aprobar": cmd_aprobar, "publicada": cmd_publicada, "reintentar": cmd_reintentar,
-        "abrir": cmd_abrir, "subir": cmd_subir, "ajustar-video": cmd_ajustar, "portada": cmd_portada,
+        "abrir": cmd_abrir, "subir": cmd_subir, "expediente": cmd_expediente, "materiales": cmd_materiales, "ajustar-video": cmd_ajustar, "portada": cmd_portada,
         "validar": cmd_validar, "cola-local": cmd_cola_local, "config-reel": cmd_config_reel,
     }
     try:

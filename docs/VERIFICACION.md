@@ -1,6 +1,6 @@
 # Qué quedó verificado y qué requiere prueba real
 
-Ejecutar: `python -m pytest -q` y `node --test tests/*.test.js` (30 pruebas).
+Ejecutar: `python -m pytest -q` y `node --test tests/*.test.js` (33 pruebas).
 
 ## Verificado con pruebas automáticas (servicios simulados)
 
@@ -16,6 +16,7 @@ Ejecutar: `python -m pytest -q` y `node --test tests/*.test.js` (30 pruebas).
 | Fallo de aviso: se reintenta solo el aviso, sin re-render ni re-subida | `test_fallo_de_aviso_se_reintenta_sin_render` |
 | Importación CSV con hilos, dedupe al reimportar, relatos pegados, permiso pendiente, texto con forma de instrucción marcado | `test_importar_deduplicar_hilos_y_seleccion` |
 | Circuito completo con dos equipos: aprobar → preparar (herramienta editorial simulada) → esperar materiales → el otro equipo continúa → render interno → entrega → aviso → publicada | `test_flujo_completo_dos_equipos` |
+| Ingreso manual: respuesta de Claude pegada, audio de ElevenLabs, zip de Gemini (planoNN, basura dentro, regeneración que reemplaza, nombres sin número rechazados) | `test_materiales.py` |
 | Pausa por equipo; aprobada sin estilo pide intervención | `core.test.js` |
 | Instalación limpia desde `requirements.txt` y `scripts/instalar.sh` | manual en contenedor Linux |
 

@@ -155,7 +155,9 @@ def imagen_escena(caso_dir: Path, escena: dict, indice: int) -> Path | None:
         return caso_dir / escena["imagen"]
     n = indice + 1
     return _buscar(caso_dir / "imagenes", EXT_IMAGEN,
-                   [re.escape(escena.get("id", "")), rf"(escena|esc|e|img|imagen)?[_\- ]?0*{n}", rf"0*{n}[_\- ].*"])
+                   [re.escape(escena.get("id", "")),
+                    rf"(.*[_\- ])?(escena|esc|e|img|imagen|plano|p)?[_\- ]?\(?0*{n}\)?",
+                    rf"0*{n}[_\- ].*"])
 
 
 def fondo_voxel(caso_dir: Path, exp: dict, escena: dict | None = None) -> Path | None:

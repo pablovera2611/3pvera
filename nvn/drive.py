@@ -51,6 +51,7 @@ class Almacen:
     def bajar(self, archivo_id: str, local: Path) -> Path: ...
     def info(self, archivo_id: str) -> Archivo | None: ...
     def renombrar(self, item_id: str, nombre: str) -> None: ...
+    def eliminar(self, archivo_id: str) -> None: ...
     def enlace_carpeta(self, carpeta_id: str) -> str: ...
 
     # ---- sincronización de la carpeta de un caso (insumos) ----
@@ -146,6 +147,11 @@ class AlmacenLocal(Almacen):
         p = self._p(item_id)
         if p.exists():
             p.rename(p.with_name(nombre))
+
+    def eliminar(self, archivo_id):
+        p = self._p(archivo_id)
+        if p.is_file():
+            p.unlink()
 
     def enlace_carpeta(self, carpeta_id):
         return self._p(carpeta_id).as_uri()
@@ -262,6 +268,10 @@ class AlmacenGoogle(Almacen):
 
     def renombrar(self, item_id, nombre):
         self.svc.files().update(fileId=item_id, body={"name": nombre}).execute()
+
+    def eliminar(self, archivo_id):
+        # A la papelera de Drive (recuperable 30 días), no borrado permanente.
+        self.svc.files().update(fileId=archivo_id, body={"trashed": True}).execute()
 
     def enlace_carpeta(self, carpeta_id):
         return f"https://drive.google.com/drive/folders/{carpeta_id}"

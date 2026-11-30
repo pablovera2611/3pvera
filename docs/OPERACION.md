@@ -1,5 +1,25 @@
 # Operación diaria
 
+## Rutina para un video nuevo (resumen)
+
+1. **Idea:** `nvn importar relato.txt --texto` (o el Excel de Chat Z). Desde el celular, en la
+   hoja: elige **Estilo** y pon **Estado = Aprobada**.
+2. **Brief:** con `nvn trabajar` encendido se crea la carpeta del caso en Drive. En el PC:
+   `nvn abrir NVN-0007` y abre `brief_editorial.md`. Pega **todo** su contenido en Claude
+   (chat, Code, lo que uses) y pídele el `expediente.json`.
+3. **Recibir la respuesta de Claude:** pega su respuesta completa en un archivo `.txt` y
+   ejecuta `nvn expediente NVN-0007 "C:\ruta\respuesta.txt"`. Deja listos `guion_voz.txt`
+   (para ElevenLabs), `prompts.md` (para Gemini) y `descripcion.txt`, y avisa de alertas
+   (sensible, permiso pendiente, anonimato).
+4. **Voz e imágenes (a mano):** ElevenLabs con `guion_voz.txt` → mp3. Gemini con los
+   prompts de `prompts.md` → imágenes (nómbralas con el número de escena: `plano01`, `01`,
+   `e01`…) y descárgalas en un zip.
+5. **Entregar los materiales:**
+   `nvn materiales NVN-0007 --audio "C:\ruta\voz.mp3" --imagenes "C:\ruta\imagenes.zip"`.
+   Si regeneras algunas imágenes, vuelve a ejecutarlo con el zip nuevo: reemplazan a las anteriores.
+6. **Automático:** render → ajuste ≤ 100 MB → portada → Drive → aviso por Telegram.
+   Revisas y publicas desde el celular; luego **Estado = Publicada**.
+
 En Windows antepone `.\.venv\Scripts\` a `nvn` (o activa el entorno con
 `.\.venv\Scripts\Activate.ps1`).
 
