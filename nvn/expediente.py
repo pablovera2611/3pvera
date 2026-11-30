@@ -46,7 +46,7 @@ def cargar(caso_dir: Path) -> dict | None:
     if not p.exists():
         return None
     try:
-        return json.loads(p.read_text(encoding="utf-8"))
+        return json.loads(p.read_text(encoding="utf-8-sig"))
     except json.JSONDecodeError as e:
         raise ErrorExpediente(f"expediente.json no es JSON válido: {e}") from e
 

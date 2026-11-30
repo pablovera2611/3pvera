@@ -205,3 +205,15 @@ def test_fallo_de_aviso_se_reintenta_sin_render(tmp_path, cola_local):
     r = t.una_vez()
     assert r["etapa"] == "aviso" and r["ok"]
     assert sorted((cola_local["drive"] / "casos/NVN-0001/render").iterdir()) == mp4_antes  # sin re-render
+
+
+def test_config_tolera_bom_y_da_error_claro(tmp_path):
+    ok = tmp_path / "ok.toml"
+    ok.write_bytes(b"\xef\xbb\xbf" + 'equipo = {nombre = "pc"}\n[cola]\nurl = "http://x"\n'.encode())
+    cfg = C.cargar(ok)
+    assert cfg.equipo == "pc" and cfg["cola"]["url"] == "http://x"
+    mal = tmp_path / "mal.toml"
+    mal.write_text('[cola]\nurl = http://sin-comillas\n', encoding="utf-8")
+    import pytest
+    with pytest.raises(C.ErrorConfig, match="comillas"):
+        C.cargar(mal)

@@ -25,10 +25,11 @@ $nvnHome = Join-Path $env:USERPROFILE ".nvn"
 New-Item -ItemType Directory -Force -Path $nvnHome, $Datos | Out-Null
 $cfg = Join-Path $nvnHome "config.toml"
 if (-not (Test-Path $cfg)) {
-  (Get-Content config\ejemplo.toml -Raw) `
+  $texto = (Get-Content config\ejemplo.toml -Raw -Encoding UTF8) `
     -replace 'nombre = ""', "nombre = `"$Equipo`"" `
-    -replace 'datos_dir = ""', ("datos_dir = `"" + ($Datos -replace '\\', '/') + "`"") |
-    Set-Content -Encoding UTF8 $cfg
+    -replace 'datos_dir = ""', ("datos_dir = `"" + ($Datos -replace '\\', '/') + "`"")
+  # UTF-8 sin BOM (Set-Content -Encoding UTF8 agrega BOM en Windows PowerShell 5.1)
+  [System.IO.File]::WriteAllText($cfg, $texto, (New-Object System.Text.UTF8Encoding($false)))
   Write-Host "Creado $cfg"
 }
 $sec = Join-Path $nvnHome "secretos.toml"

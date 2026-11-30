@@ -362,7 +362,11 @@ def main(argv=None):
     p.add_argument("--drive")
 
     a = ap.parse_args(argv)
-    cfg = C.cargar(a.config)
+    try:
+        cfg = C.cargar(a.config)
+    except C.ErrorConfig as e:
+        print(f"Error de configuración: {e}", file=sys.stderr)
+        return 2
     _logging(cfg, a.verboso)
     tabla = {
         "verificar": cmd_verificar, "conectar-drive": cmd_conectar_drive, "importar": cmd_importar,

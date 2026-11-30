@@ -97,6 +97,19 @@ def _expandir(p: str, base: Path) -> Path:
     return q if q.is_absolute() else (base / q)
 
 
+class ErrorConfig(Exception):
+    pass
+
+
+def _leer_toml(p: Path) -> dict:
+    """Lee TOML tolerando BOM (Windows PowerShell/Bloc de notas lo agregan a veces)."""
+    try:
+        return tomllib.loads(p.read_text(encoding="utf-8-sig"))
+    except tomllib.TOMLDecodeError as e:
+        raise ErrorConfig(f"El archivo {p} tiene un error de formato: {e}. "
+                          "Revisa que los valores estén entre comillas y use / en las rutas.") from None
+
+
 class Config(dict):
     """Diccionario con accesos de conveniencia."""
 
@@ -123,8 +136,7 @@ def cargar(ruta: str | os.PathLike | None = None, extra: dict | None = None) -> 
     cfg = Config(copy.deepcopy(DEFECTO))
     archivo = Path(ruta or os.environ.get("NVN_CONFIG") or DIR_USUARIO / "config.toml")
     if archivo.exists():
-        with open(archivo, "rb") as f:
-            datos = tomllib.load(f)
+        datos = _leer_toml(archivo)
         secretos = datos.pop("secretos", None)
         _fusionar(cfg, datos)
         cfg.ruta = archivo.resolve()
@@ -132,8 +144,7 @@ def cargar(ruta: str | os.PathLike | None = None, extra: dict | None = None) -> 
     else:
         sec_path = DIR_USUARIO / "secretos.toml"
     if sec_path.exists():
-        with open(sec_path, "rb") as f:
-            _fusionar(cfg, tomllib.load(f))
+        _fusionar(cfg, _leer_toml(sec_path))
     for env, (sec, clave) in SECRETOS_ENV.items():
         if os.environ.get(env):
             cfg[sec][clave] = os.environ[env]
